@@ -40,11 +40,34 @@ Close the serial monitor afterwards, only one program can use the port at a time
 
 ### 2. Install the Python stuff
 
+#### Linux / Mac
+
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+#### Windows
+
+In PowerShell (the default terminal in VS Code and Windows Terminal):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+If PowerShell says running scripts is disabled on this system, allow it once for your user and activate again:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+.venv\Scripts\Activate.ps1
+```
+
+Using the old Command Prompt (cmd) instead? Then activate with `.venv\Scripts\activate.bat`.
+
+After that, `python plot_cm.py` and all the other commands below work the same as on Linux and Mac.
 
 The script finds the Nano's port by itself, so there's nothing to configure.
 
