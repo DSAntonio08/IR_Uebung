@@ -1,0 +1,15 @@
+.pio
+.vscode
+
+.DS_Store
+
+# clangd / generated
+.cache/
+compile_commands.json
+
+# python
+__pycache__/
+*.pyc
+
+# per sensor, make your own with: python plot_cm.py calibrate
+calibration.json
