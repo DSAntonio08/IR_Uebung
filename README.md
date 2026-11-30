@@ -10,11 +10,13 @@ The closer the object, the more IR light gets reflected, so the raw value goes *
 
 That curve is far from linear and it depends a lot on the sensor, the object's surface and the light in the room. So instead of a fancy formula, I just calibrate: put the object at a known distance, write down the raw value, repeat. Values in between get interpolated (lookup table).
 
+Room light messes with the sensor too: lamps flicker at 100 Hz because of the 50 Hz mains. So the Nano doesn't send a single reading. It reads A1 as fast as it can for 20 ms (one mains period, about 178 reads) and sends the average, so the flicker cancels out.
+
 One catch: really close to the sensor (about the first 1–1.5 cm) the value stops changing or even "folds back". Those points are useless for measuring.
 
 ## What's in here
 
-- `src/main.cpp`: the Nano program. Turns the IR LED on (pin D2) and sends the analog value from A1 over serial every 30 ms (115200 baud).
+- `src/main.cpp`: the Nano program. Turns the IR LED on (pin D2) and every 30 ms sends the average of A1 over the last 20 ms over serial (115200 baud).
 - `plot_cm.py`: calibrates the sensor and shows the distance as a live plot.
 - `regression.py`: compares the ruler distance with the Arduino distance and draws a regression line with R².
 - `platformio.ini`: PlatformIO setup for the Nano (ATmega328P, new bootloader).

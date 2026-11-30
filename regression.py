@@ -87,18 +87,18 @@ dist_arduino = np.array(
     ]
 )
 
-# Abstand vom Arduino nach Kalibrierung (cm)
-dist_calibrated = np.array([])
-
-minimum = min(dist_real.min(), dist_arduino.min())
-maximum = max(dist_real.max(), dist_arduino.max())
-
 # Die Formeln und Berechnungnen fuer R^2 und die RegressionsKurve wurden von KI gegeben
 slope, intercept = np.polyfit(dist_arduino, dist_real, 1)
 real_fit = slope * dist_arduino + intercept
 r_squared = 1 - np.sum((dist_real - real_fit) ** 2) / np.sum(
     (dist_real - dist_real.mean()) ** 2
 )
+
+# Abstand vom Arduino nach Kalibrierung (cm): dK = slope * dS + intercept
+dist_calibrated = slope * dist_arduino + intercept
+
+minimum = min(dist_real.min(), dist_arduino.min(), dist_calibrated.min())
+maximum = max(dist_real.max(), dist_arduino.max(), dist_calibrated.max())
 
 regression_y = slope * np.array([minimum, maximum]) + intercept
 plt.plot(
@@ -107,6 +107,15 @@ plt.plot(
     "--",
     color="gray",
     label=f"Regressionsgerade: dR = {slope:.4f}dS {intercept:+.4f}",
+)
+
+# ideale Gerade: kalibrierte Werte sollten genau hier liegen
+plt.plot(
+    [minimum, maximum],
+    [minimum, maximum],
+    ":",
+    color="darkgray",
+    label="Ideal: kalibriert = Lineal",
 )
 
 plt.scatter(dist_arduino, dist_real, s=10, color="royalblue", label="Messwerte")

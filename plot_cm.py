@@ -37,7 +37,7 @@ def read_analog_value(arduino: serial.Serial) -> float:
 def load_calibration() -> tuple[np.ndarray, np.ndarray]:
     """Load the Calibration - only done ONCE on startup."""
     if not CALIBRATION_FILE.exists():
-        raise SystemExit("No calibration.json yet - run:  python plot_cm.py calibrate")
+        raise SystemExit("No calibration.json yet - run:  python3 plot_cm.py calibrate")
     # now we got the dicts from the calibration file
     points = json.loads(CALIBRATION_FILE.read_text())
     # sort ts from lowest to highest
@@ -74,7 +74,6 @@ def calibrate():
             print(" not a number")
             continue
 
-        # --- 2. MEASURE ---
         arduino.reset_input_buffer()  # throw away old values
         values = [read_analog_value(arduino) for _ in range(30)]
         raw = float(np.median(values))
@@ -88,7 +87,9 @@ def calibrate():
     raws = [p["raw"] for p in points]
     if any(far >= near for near, far in zip(raws, raws[1:])):
         print("WARNING: raw values are not strictly decreasing with distance.")
-        print("Points too close to the sensor probably 'fold back' - drop those and recalibrate.")
+        print(
+            "Points too close to the sensor probably 'fold back' - drop those and recalibrate."
+        )
     CALIBRATION_FILE.write_text(json.dumps(points, indent=2))
     print(f"Saved {len(points)} points")
 
@@ -105,7 +106,7 @@ def live():
     arduino = open_port()
     t0 = time.time()
     t_since_t0, centimeters = deque(), deque()
-    plt.rcParams["toolbar"] = "None" # hide that ugly-ahh toolbar
+    plt.rcParams["toolbar"] = "None"  # hide that ugly-ahh toolbar
     window, plt_area = plt.subplots()
     # same as: line = plt_area.plot(...)[0]
     (line,) = plt_area.plot(
