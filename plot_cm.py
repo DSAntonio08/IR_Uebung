@@ -11,13 +11,13 @@ def open_port(baud: int = 115200) -> serial.Serial:
     """Read what port the Nano is connected to."""
     ports = list_ports.comports()  # works on mac, linux and windows
     if not ports:
-        raise SystemExit("No serial device found, is the board plugged in?")
+        raise SystemExit("Kein serielles Gerät gefunden, ist das Board angesteckt?")
     usb = [p for p in ports if p.vid is not None]  # only real USB devices
     if not usb:
-        raise SystemExit("No USB serial device found, is the Nano plugged in?")
+        raise SystemExit("Kein serielles USB-Gerät gefunden, ist der Nano angesteckt?")
     device = usb[0].device
 
-    print(f"Using {device}")
+    print(f"Verwende {device}")
     arduino = serial.Serial(device, baud, timeout=1)
     time.sleep(2)  # arduino resets when the port opens
     arduino.reset_input_buffer()
@@ -37,7 +37,7 @@ def read_analog_value(arduino: serial.Serial) -> float:
 def load_calibration() -> tuple[np.ndarray, np.ndarray]:
     """Load the Calibration - only done ONCE on startup."""
     if not CALIBRATION_FILE.exists():
-        raise SystemExit("No calibration.json yet - run:  python3 plot_cm.py calibrate")
+        raise SystemExit("Noch keine calibration.json - zuerst ausführen:  python3 plot_cm.py calibrate")
     # now we got the dicts from the calibration file
     points = json.loads(CALIBRATION_FILE.read_text())
     # sort ts from lowest to highest
@@ -63,7 +63,7 @@ def calibrate():
     arduino = open_port()
     points = []
     while True:
-        text = input("distance [cm]: ").strip()
+        text = input("Abstand [cm]: ").strip()
         if text == "":
             break
         # So that also ',' is allowed instead of '.' --> 4,5 = 4.5
@@ -71,7 +71,7 @@ def calibrate():
         try:
             distance = float(text)
         except ValueError:
-            print(" not a number")
+            print(" keine Zahl")
             continue
 
         arduino.reset_input_buffer()  # throw away old values
@@ -81,17 +81,15 @@ def calibrate():
         points.append({"cm": distance, "raw": raw})
 
     if len(points) < 2:
-        raise SystemExit("Need at least 2 points, nothing saved.")
+        raise SystemExit("Mindestens 2 Punkte nötig, nichts gespeichert.")
     points = sorted(points, key=lambda p: p["cm"])
     # further away -> less reflected light -> raw must get smaller every step
     raws = [p["raw"] for p in points]
     if any(far >= near for near, far in zip(raws, raws[1:])):
-        print("WARNING: raw values are not strictly decreasing with distance.")
-        print(
-            "Points too close to the sensor probably 'fold back' - drop those and recalibrate."
-        )
+        print("WARNUNG: Die Rohwerte sinken nicht streng mit zunehmendem Abstand.")
+        print("Punkte zu nah am Sensor liefern wahrscheinlich wieder kleinere Werte - diese weglassen und neu kalibrieren.")
     CALIBRATION_FILE.write_text(json.dumps(points, indent=2))
-    print(f"Saved {len(points)} points")
+    print(f"{len(points)} Punkte gespeichert")
 
 
 def live():
@@ -106,7 +104,7 @@ def live():
     arduino = open_port()
     t0 = time.time()
     t_since_t0, centimeters = deque(), deque()
-    plt.rcParams["toolbar"] = "None"  # hide that ugly-ahh toolbar
+    plt.rcParams["toolbar"] = "None" # hide that ugly-ahh toolbar
     window, plt_area = plt.subplots()
     # same as: line = plt_area.plot(...)[0]
     (line,) = plt_area.plot(
@@ -124,13 +122,33 @@ def live():
     plt_area.legend(loc="upper right")
     title = plt_area.set_title("")  # filled with the live value in update()
 
+    buf = b""  # bytes that already arrived but aren't a full line yet
+
     def update(frame):
         """This function updates the line, re-draws it multiple times."""
+        nonlocal buf  # we assign buf new below, so python needs this
+
+        # take EVERYTHING that is waiting right now, never wait for more
+        buf = buf + arduino.read(arduino.in_waiting)
+        lines = buf.split(b"\n")
+        # the last piece can be half a line (e.g. b"53") -> keep it for next frame
+        buf = lines.pop()
+
         now = time.time() - t0
-        value = read_analog_value(arduino)
-        distance = analog_to_cm(value, raw, cm)
-        t_since_t0.append(now)
-        centimeters.append(distance)
+        value = None
+        distance = np.nan
+        for text in lines:
+            try:
+                value = float(text.decode(errors="ignore").strip())
+            except ValueError:
+                continue  # broken line, skip it
+            distance = analog_to_cm(value, raw, cm)
+            t_since_t0.append(now)
+            centimeters.append(distance)
+
+        if value is None:
+            return line, title  # nothing new this frame
+
         while t_since_t0 and t_since_t0[0] < now - WINDOW_S:
             t_since_t0.popleft()
             centimeters.popleft()  # remove the most-left element

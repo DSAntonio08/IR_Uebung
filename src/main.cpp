@@ -27,6 +27,6 @@ void loop() {
       count++;
     }
     // Print only the avg of the 178 reads taken
-    Serial.println((float)sum / count);
+    Serial.println((float)sum / count, 1);
   }
 }
