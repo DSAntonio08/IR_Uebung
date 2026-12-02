@@ -1,48 +1,79 @@
 # IR Abstandsmessung
 
-Measuring distance with an IR LED, an IR sensor and an Arduino Nano.
+Measure distance with an IR light, an IR sensor and an Arduino Nano.
 
-This is lab exercise 06 from AUT (5th year). The IR LED shines at an object, some of the light bounces back into the sensor, and the Nano reads how much came back. A small Python script turns that number into centimeters and draws it live.
+This is lab exercise 06 from AUT (5th year).
+
+## The idea in short
+
+1. The IR LED shines at an object.
+2. Some of the light bounces back into the sensor.
+3. The Nano measures how much light came back.
+4. A Python script turns that number into cm and draws it live.
 
 ## How it works
 
-The closer the object, the more IR light gets reflected, so the raw value goes **up** when you get closer and **down** when you move away.
+**Close object = more light comes back = bigger number.**
+**Far object = less light comes back = smaller number.**
 
-That curve is far from linear and it depends a lot on the sensor, the object's surface and the light in the room. So instead of a fancy formula, I just calibrate: put the object at a known distance, write down the raw value, repeat. Values in between get interpolated (lookup table).
+The number does not change in a straight line with the distance. It also
+depends on the sensor, the object and the light in the room. So there is
+no simple formula. Instead we **calibrate**:
 
-Room light messes with the sensor too: lamps flicker at 100 Hz because of the 50 Hz mains. So the Nano doesn't send a single reading. It reads A1 as fast as it can for 20 ms (one mains period, about 178 reads) and sends the average, so the flicker cancels out.
+- Hold the object at a distance you know (for example 5 cm).
+- Save the number the sensor shows.
+- Do this for a few distances.
 
-One catch: really close to the sensor (about the first 1–1.5 cm) the value stops changing or even "folds back". Those points are useless for measuring.
+Later, for distances in between, the script guesses the cm from the two
+closest saved points.
 
-## What's in here
+### Why the Nano takes an average
 
-- `src/main.cpp`: the Nano program. Turns the IR LED on (pin D2) and every 30 ms sends the average of A1 over the last 20 ms over serial (115200 baud).
-- `plot_cm.py`: calibrates the sensor and shows the distance as a live plot.
-- `regression.py`: compares the ruler distance with the Arduino distance and draws a regression line with R².
-- `platformio.ini`: PlatformIO setup for the Nano (ATmega328P, new bootloader).
-- `requirements.txt`: Python packages (matplotlib, numpy, pyserial).
+Lamps flicker very fast (100 times per second). You can't see it, but the
+sensor can. So the Nano does not send just one reading. It reads the
+sensor about 178 times in 20 ms and sends the average. That way the
+flicker goes away.
+
+### Don't go too close
+
+In the first 1 to 1.5 cm the number stops changing or even gets smaller
+again. You can't measure there, so don't use those points.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `src/main.cpp` | Program for the Nano. Turns the IR LED on and sends the average reading every 30 ms. |
+| `plot_cm.py` | Calibrates the sensor and shows the distance as a live graph. |
+| `regression.py` | Compares the real distance (ruler) with the measured distance. |
+| `platformio.ini` | Settings so PlatformIO can upload to the Nano. |
+| `requirements.txt` | Python packages you need. |
 
 ## Wiring
 
-- IR LED on **D2**
-- IR sensor output on **A1**
-- Nano via USB to the computer
+- IR LED → pin **D2**
+- IR sensor output → pin **A1**
+- Nano → USB to the computer
 
 ## Getting started
 
-### 1. Upload the Nano program
+### Step 1: Put the program on the Nano
 
-Open the folder in PlatformIO and hit upload, or in the terminal:
+Open the folder in PlatformIO and press **Upload**. Or type this in the
+terminal:
 
 ```sh
 pio run -t upload
 ```
 
-Close the serial monitor afterwards, only one program can use the port at a time.
+Then **close the serial monitor**. Only one program can use the Nano at a
+time.
 
-### 2. Install the Python stuff
+### Step 2: Install Python packages
 
-#### Linux / Mac
+This makes a separate Python folder (`.venv`) just for this project.
+
+**Linux / Mac:**
 
 ```sh
 python3 -m venv .venv
@@ -50,9 +81,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-#### Windows
-
-In PowerShell (the default terminal in VS Code and Windows Terminal):
+**Windows (PowerShell):**
 
 ```powershell
 py -m venv .venv
@@ -60,38 +89,50 @@ py -m venv .venv
 pip install -r requirements.txt
 ```
 
-If PowerShell says running scripts is disabled on this system, allow it once for your user and activate again:
+Error "running scripts is disabled"? Run this once, then activate again:
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 .venv\Scripts\Activate.ps1
 ```
 
-Using the old Command Prompt (cmd) instead? Then activate with `.venv\Scripts\activate.bat`.
+Using the old Command Prompt (cmd)? Activate with
+`.venv\Scripts\activate.bat` instead.
 
-After that, `python plot_cm.py` and all the other commands below work the same as on Linux and Mac.
+You don't need to pick a port. The script finds the Nano by itself.
 
-The script finds the Nano's port by itself, so there's nothing to configure.
-
-### 3. Calibrate
+### Step 3: Calibrate
 
 ```sh
 python plot_cm.py calibrate
 ```
 
-Hold the object at a known distance, type that distance in cm and press Enter. The script takes 30 readings and keeps the median. Repeat for as many distances as you like (`4,5` works too). Press Enter on an empty line to finish.
+1. Hold the object at a distance you know.
+2. Type the distance in cm and press Enter (`4,5` works too).
+3. The script takes 30 readings and keeps the middle one.
+4. Do this again for more distances.
+5. Press Enter on an empty line to stop.
 
-You need at least 2 points. Everything gets saved to `calibration.json`. If the raw values don't keep getting smaller with distance, you get a warning, usually that means some points were too close to the sensor. Drop them and calibrate again.
+You need **at least 2 points**. They get saved in `calibration.json`.
 
-`calibration.json` isn't in the repo on purpose, it only fits your sensor and your room. Make your own.
+Getting a warning? It means the numbers don't get smaller as the distance
+gets bigger. Most of the time some points were too close to the sensor.
+Leave them out and calibrate again.
 
-### 4. Measure
+`calibration.json` is not in the repo on purpose. It only works for your
+sensor and your room, so everyone makes their own.
+
+### Step 4: Measure
 
 ```sh
 python plot_cm.py
 ```
 
-A window opens and shows the last 10 seconds. The title shows the raw value and the distance. The light blue band is the calibrated range, anything outside of it shows up as "out of range".
+A window opens and shows the last 10 seconds.
+
+- The title shows the raw number and the distance in cm.
+- The light blue area is the range you calibrated.
+- Outside of it you see "out of range".
 
 ## Regression
 
@@ -99,4 +140,7 @@ A window opens and shows the last 10 seconds. The title shows the raw value and 
 python regression.py
 ```
 
-The measured values are written straight into the script (ruler distance vs. what the Arduino showed). It plots them, fits a line through them and shows R², so you can see how close the measurement gets to the real distance.
+The measured values are written right into the script: the ruler distance
+and what the Arduino showed. The script draws them, puts a line through
+them and shows R². The closer R² is to 1, the better the measurement
+matches the real distance.
