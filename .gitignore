@@ -13,3 +13,12 @@ __pycache__/
 
 # per sensor, make your own with: python plot_cm.py calibrate
 calibration.json
+
+# latex build files
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.synctex.gz

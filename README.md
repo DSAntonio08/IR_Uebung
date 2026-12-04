@@ -34,11 +34,6 @@ sensor can. So the Nano does not send just one reading. It reads the
 sensor about 178 times in 20 ms and sends the average. That way the
 flicker goes away.
 
-### Don't go too close
-
-In the first 1 to 1.5 cm the number stops changing or even gets smaller
-again. You can't measure there, so don't use those points.
-
 ## Files
 
 | File | What it does |
@@ -48,6 +43,9 @@ again. You can't measure there, so don't use those points.
 | `regression.py` | Compares the real distance (ruler) with the measured distance. |
 | `platformio.ini` | Settings so PlatformIO can upload to the Nano. |
 | `requirements.txt` | Python packages you need. |
+| `lab_report.tex` | Lab report (Protokoll) for exercise 06, in German. |
+| `user_manual.tex` | User manual: how to set up and use the measurement, in German. |
+| `user_manual.pdf` | The finished user manual, ready to read. |
 
 ## Wiring
 
@@ -144,3 +142,23 @@ The measured values are written right into the script: the ruler distance
 and what the Arduino showed. The script draws them, puts a line through
 them and shows R². The closer R² is to 1, the better the measurement
 matches the real distance.
+
+## Documents (LaTeX)
+
+The lab report and the user manual are written in LaTeX. To turn them
+into PDFs, type:
+
+```sh
+latexmk -pdf lab_report.tex
+latexmk -pdf user_manual.tex
+```
+
+LaTeX makes a lot of extra files while it works (`.aux`, `.log`, `.toc`,
+...). They are in `.gitignore`, so git ignores them. To delete them, type:
+
+```sh
+latexmk -c
+```
+
+Red text in square brackets in the report is a placeholder. It still needs
+to be filled in.

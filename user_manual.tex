@@ -1,0 +1,399 @@
+\documentclass[11pt,a4paper,parskip=half]{scrartcl}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[ngerman]{babel}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage[european]{circuitikz}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\sisetup{locale=DE, per-mode=symbol}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{IR-Abstandsmessung}
+\rhead{User-Manual}
+\cfoot{\thepage}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{black!25},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+% Kaesten
+\newsavebox{\kastenbox}
+\newenvironment{achtung}
+  {\begin{lrbox}{\kastenbox}\begin{minipage}{0.94\linewidth}\small\textbf{\textcolor{red!70!black}{Achtung:}} }
+  {\end{minipage}\end{lrbox}\par\medskip\noindent\fcolorbox{red!70!black}{red!6}{\usebox{\kastenbox}}\par\medskip}
+\newenvironment{tipp}
+  {\begin{lrbox}{\kastenbox}\begin{minipage}{0.94\linewidth}\small\textbf{\textcolor{blue!50!black}{Tipp:}} }
+  {\end{minipage}\end{lrbox}\par\medskip\noindent\fcolorbox{blue!50!black}{blue!5}{\usebox{\kastenbox}}\par\medskip}
+
+\title{User-Manual\\[0.3em]\large Abstand messen mit Infrarot und Arduino Nano}
+\author{Antonio De Stefani}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Überblick}
+
+Das Projekt misst den Abstand zwischen einem Gegenstand und einem Sensor. Das Ergebnis wird live als Kurve auf dem Computer angezeigt.
+
+\begin{enumerate}
+  \item Eine \textbf{Infrarot-LED} (IR-LED) strahlt auf den Gegenstand. Infrarotlicht ist für das Auge unsichtbar.
+  \item Ein Teil des Lichts wird zurückgeworfen und trifft auf den \textbf{Phototransistor}.
+  \item Der \textbf{Arduino Nano} misst, wie viel Licht ankommt. Das Ergebnis ist eine Zahl von 0 bis 1023, der \emph{Rohwert}.
+  \item Ein \textbf{Python-Programm} rechnet den Rohwert in Zentimeter um und zeichnet ihn.
+\end{enumerate}
+
+Je näher der Gegenstand, desto mehr Licht kommt zurück und desto größer ist der Rohwert. Der Zusammenhang zwischen Rohwert und Abstand ist nicht linear und hängt vom Gegenstand und vom Licht im Raum ab. Deshalb gibt es keine feste Formel. Der Sensor wird stattdessen \emph{kalibriert}: Man hält den Gegenstand in mehrere bekannte Abstände, und das Programm speichert jeweils den Rohwert. Für Abstände dazwischen wird aus den zwei benachbarten Punkten linear interpoliert.
+
+\section{Voraussetzungen}
+
+\subsection{Bauteile}
+
+\begin{itemize}
+  \item Arduino Nano
+  \item IR-LED mit Vorwiderstand $R_1 = \SI{1}{\kilo\ohm}$
+  \item Phototransistor QSE113 oder QSE114 als IR-Sensor mit Widerstand $R_2 = \SI{180}{\ohm}$
+  \item Steckbrett und Kabel
+  \item USB-Datenkabel (nicht nur ein Ladekabel)
+  \item Lineal
+  \item Gegenstand mit glatter, heller Oberfläche, zum Beispiel ein Blatt Papier auf Pappe
+\end{itemize}
+
+\subsection{Software}
+
+Auf dem Computer müssen einmalig installiert sein:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+Programm & Zweck & Download\\
+\midrule
+Git & Projekt herunterladen & \texttt{git-scm.com}\\
+Python 3 & Messen und Zeichnen & \texttt{python.org}\\
+Visual Studio Code & Editor & \texttt{code.visualstudio.com}\\
+PlatformIO & Programm auf den Nano laden (Erweiterung für VS Code) & \texttt{platformio.org}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{tipp}
+Bei der Installation von Python unter Windows muss das Häkchen bei \emph{Add python.exe to PATH} gesetzt werden. Sonst wird Python später nicht gefunden.
+\end{tipp}
+
+\subsection{Terminal öffnen}
+
+Die meisten Schritte laufen im Terminal. In Visual Studio Code öffnet man es über \emph{Terminal} $\rightarrow$ \emph{Neues Terminal}. Alternativ:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+System & Terminal öffnen\\
+\midrule
+Windows & Start-Menü, \cmd{PowerShell} eintippen, Enter\\
+Mac & Programme $\rightarrow$ Dienstprogramme $\rightarrow$ Terminal\\
+Linux & \cmd{Leader+T}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Schaltung aufbauen}
+
+Der Nano benötigt zwei Anschlüsse für die Messung: \textbf{D2} schaltet die IR-LED ein, und \textbf{A1} liest den Sensor.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Bauteil & Pin am Nano & Aufgabe\\
+\midrule
+IR-LED (über $R_1$) & D2 & leuchtet dauerhaft\\
+Phototransistor (mit $R_2$) & A1 & liefert den Rohwert\\
+Versorgung des Sensors & 5V und GND & Strom\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Schaltplan}
+
+Linien sind Kabel oder Drähte, ein dicker Punkt ist eine Verbindung.
+
+\begin{figure}[ht]
+\centering
+\begin{circuitikz}[european, scale=0.95, transform shape, line width=0.8pt]
+  % Arduino Nano
+  \draw[thick, fill=black!5] (0,-0.6) rectangle (3,5.0);
+  \node[font=\small\bfseries, align=center] at (1.5,2.2) {Arduino\\Nano};
+  \node[anchor=east, font=\footnotesize] at (2.9,4.2) {5V};
+  \node[anchor=east, font=\footnotesize] at (2.9,2.0) {A1};
+  \node[anchor=east, font=\footnotesize] at (2.9,0.6) {D2};
+  \node[anchor=east, font=\footnotesize] at (2.9,-0.2) {GND};
+  % Sensorzweig
+  \draw (3,4.2) to[short, o-] (8.5,4.2) -- (8.5,3.85);
+  \node[npn, scale=0.8, rotate=0, anchor=C] (Q) at (8.5,3.85) {};
+  \draw (Q.E) -- (8.5,2.0) node[circ] {};
+  \draw (3,2.0) to[short, o-] (8.5,2.0);
+  \draw (8.5,2.0) to[R, l_=$R_2$, *-*] (8.5,-1.5);
+  \node[font=\footnotesize, anchor=west, align=left] at (9.0,3.4) {Photo-\\transistor};
+  \draw[->, orange!80!black, thick] (7.2,4.35) -- (7.85,3.75);
+  \draw[->, orange!80!black, thick] (7.0,3.95) -- (7.65,3.35);
+  % LED-Zweig
+  \draw (3,0.6) to[short, o-] (4,0.6) to[R, l=$R_1$] (5.6,0.6) -- (6.6,0.6);
+  \draw (6.6,0.6) to[leD, l_=IR-LED] (6.6,-1.5);
+  % Masse
+  \draw (3,-0.2) to[short, o-] (3.4,-0.2) -- (3.4,-1.5) -- (8.5,-1.5);
+  \node[ground] at (6,-1.5) {};
+\end{circuitikz}
+\caption{Schaltplan der Messschaltung. $R_1$ und $R_2$ sind Widerstände.}
+\label{fig:schaltplan}
+\end{figure}
+
+Widerstände: $R_1 = \SI{1}{\kilo\ohm}$ (IR-LED), $R_2 = \SI{180}{\ohm}$ (Phototransistor).
+
+\subsection{Verdrahtung}
+
+\begin{center}
+\begin{tabular}{@{}cll@{}}
+\toprule
+Nr. & Von & Nach\\
+\midrule
+1 & Nano \cmd{5V} & rote Stromschiene (Plus)\\
+2 & Nano \cmd{GND} & blaue Stromschiene (Minus)\\
+3 & rote Stromschiene & Kollektor des Phototransistors\\
+4 & Emitter des Phototransistors & Nano \cmd{A1}\\
+5 & Emitter des Phototransistors & $R_2$, anderes Ende an die blaue Stromschiene\\
+6 & Nano \cmd{D2} & $R_1$\\
+7 & $R_1$ & Anode (langes Bein) der IR-LED\\
+8 & Kathode (kurzes Bein) der IR-LED & blaue Stromschiene (Minus)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{tipp}
+Welches Bein des Phototransistors Kollektor und welches Emitter ist, steht im Datenblatt. Ändert sich der Rohwert später kaum, wenn man die Hand vor den Sensor hält, zuerst diese beiden Beine sowie die Beine der LED kontrollieren.
+\end{tipp}
+
+\section{Programm herunterladen}
+
+Im Terminal mit \cmd{cd} in den Ordner wechseln, in dem das Projekt liegen soll, und dann herunterladen:
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/DSAntonio08/IR_Uebung.git
+cd IR_Uebung
+\end{lstlisting}
+
+Mit \cmd{ls} (in PowerShell auch \cmd{dir}) sieht man den Inhalt des Ordners. Danach wird der Ordner in Visual Studio Code geöffnet: \emph{Datei} $\rightarrow$ \emph{Ordner öffnen}.
+
+\section{Programm auf den Nano laden}
+
+Das Programm für den Nano ist \cmd{src/main.cpp}. Es schaltet die IR-LED ein und sendet etwa 33-mal pro Sekunde einen Rohwert an den Computer.
+
+\begin{enumerate}
+  \item Nano per USB an den Computer anschließen.
+  \item In VS Code unten in der blauen Leiste auf den Pfeil nach rechts (\emph{Upload}) klicken, oder im PlatformIO-Terminal:
+\begin{lstlisting}[language=bash]
+pio run -t upload
+\end{lstlisting}
+  \item Warten, bis \emph{SUCCESS} erscheint.
+\end{enumerate}
+
+\begin{achtung}
+Danach den \emph{Serial Monitor} schließen, falls er offen ist. Immer nur ein Programm kann auf den Nano zugreifen, sonst funktioniert die Messung nicht.
+\end{achtung}
+
+\section{Python-Umgebung einrichten}
+
+Das ist nur einmal nötig. Es wird ein eigener Python-Ordner (\cmd{.venv}) für das Projekt angelegt und die benötigten Pakete werden installiert. Das Terminal muss dabei im Ordner \cmd{IR\_Uebung} stehen.
+
+\subsection*{Windows (PowerShell)}
+
+\begin{lstlisting}[language=bash]
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+\end{lstlisting}
+
+Meldet PowerShell, dass das Ausführen von Skripten deaktiviert ist, einmalig diesen Befehl ausführen und danach die zweite Zeile wiederholen:
+
+\begin{lstlisting}[language=bash]
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+.venv\Scripts\Activate.ps1
+\end{lstlisting}
+
+In der klassischen Eingabeaufforderung (cmd) wird so aktiviert:
+
+\begin{lstlisting}
+.venv\Scripts\activate.bat
+\end{lstlisting}
+
+\subsection*{Mac und Linux}
+
+\begin{lstlisting}[language=bash]
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+\end{lstlisting}
+
+\begin{tipp}
+Bei erfolgreicher Aktivierung steht \cmd{(.venv)} vor der Eingabezeile. Die Aktivierung (zweite Zeile oben) muss in jedem neuen Terminal wiederholt werden. Ein Port muss nicht eingestellt werden, das Programm findet den Nano selbst.
+\end{tipp}
+
+\section{Kalibrierung}
+
+Die Kalibrierung ist vor der ersten Messung nötig und muss bei jeder Änderung am Aufbau wiederholt werden.
+
+\begin{achtung}
+Die Kalibrierung ist extrem empfindlich. Schon kleine Änderungen von Sensorposition, Ausrichtung, Licht oder Umgebung machen sie unbrauchbar, und die angezeigten Abstände stimmen dann nicht mehr. Nach jeder solchen Änderung muss neu kalibriert werden. Zwischen Kalibrierung und Messung darf am Aufbau nichts verändert werden.
+\end{achtung}
+
+\subsection{Ablauf}
+
+\begin{enumerate}
+  \item Kalibrierung starten:
+\begin{lstlisting}[language=bash]
+python plot_cm.py calibrate
+\end{lstlisting}
+  \item Den Gegenstand in einen mit dem Lineal gemessenen Abstand halten. Er muss ruhig stehen.
+  \item Den Abstand in cm eintippen und mit Enter bestätigen. Ein Komma ist erlaubt: \cmd{4,5}.
+  \item Das Programm misst etwa eine Sekunde und zeigt den Rohwert (\cmd{raw = \dots}).
+  \item Schritte 2 bis 4 für weitere Abstände wiederholen.
+  \item Zum Speichern eine leere Eingabe mit Enter bestätigen.
+\end{enumerate}
+
+Es sind mindestens \textbf{2 Punkte} nötig. Mehr Punkte machen die Messung genauer und sollten gleichmäßig über den späteren Messbereich verteilt sein. Die Punkte werden in \cmd{calibration.json} gespeichert. Diese Datei ist nicht im Repository, weil sie nur zu dem jeweiligen Sensor und Raum passt.
+
+\subsection{Beispiel}
+
+Die Zahlen sind nur ein Beispiel.
+
+\begin{lstlisting}
+Verwende COM3
+Abstand [cm]: 3
+  raw = 870
+Abstand [cm]: 6
+  raw = 540
+Abstand [cm]: 10
+  raw = 230
+Abstand [cm]:
+3 Punkte gespeichert
+\end{lstlisting}
+
+Die Zeile \cmd{Verwende \dots} zeigt, dass der Nano gefunden wurde. Der Name unterscheidet sich je nach System, zum Beispiel \cmd{/dev/ttyUSB0}.
+
+\subsection{Hinweise}
+
+\begin{itemize}
+  \item Beim Kalibrieren und Messen denselben Gegenstand verwenden, mit gleicher Ausrichtung und gleichem Licht.
+  \item Die Rohwerte müssen mit größerem Abstand immer \emph{kleiner} werden. Andernfalls erscheint diese Warnung:
+\end{itemize}
+
+\begin{lstlisting}
+WARNUNG: Die Rohwerte sinken nicht streng mit zunehmendem Abstand.
+\end{lstlisting}
+
+Meist lag dann ein Punkt zu nah am Sensor. Diese Punkte weglassen und neu kalibrieren.
+
+\section{Abstand messen}
+
+\begin{lstlisting}[language=bash]
+python plot_cm.py
+\end{lstlisting}
+
+Es öffnet sich ein Fenster mit einer Kurve der letzten 10 Sekunden. Bewegt man den Gegenstand vor dem Sensor, folgt die Kurve.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Anzeige & Bedeutung\\
+\midrule
+Blaue Linie & Abstand in cm über der Zeit\\
+Titel oben & aktueller Rohwert und Abstand, zum Beispiel \cmd{raw 512 -> 5.0 cm}\\
+Hellblaue Fläche (\emph{calibrated range}) & kalibrierter Bereich\\
+\cmd{out of range} im Titel & Gegenstand außerhalb des kalibrierten Bereichs, kein Abstand wird angezeigt\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Beenden: Fenster schließen oder \cmd{Strg+C} im Terminal.
+
+\section{Messung auswerten}
+
+\cmd{regression.py} vergleicht den mit dem Lineal gemessenen Abstand mit dem Abstand, den der Arduino angezeigt hat.
+
+\begin{enumerate}
+  \item \cmd{regression.py} in VS Code öffnen.
+  \item Die Messwerte in die Listen eintragen: \cmd{dist\_real} für den Lineal-Abstand, \cmd{dist\_arduino} für den angezeigten Abstand, jeweils in cm. Beide Listen müssen gleich lang sein und dieselbe Reihenfolge haben.
+  \item Programm starten:
+\begin{lstlisting}[language=bash]
+python regression.py
+\end{lstlisting}
+\end{enumerate}
+
+Das Programm zeichnet die Messpunkte, eine Ausgleichsgerade und den Wert $R^2$. Je näher $R^2$ bei 1 liegt, desto besser liegen die Punkte auf einer Geraden. Entscheidend ist aber auch der Abstand der Punkte zur gepunkteten Ideallinie, denn nur auf ihr stimmen Anzeige und Lineal überein.
+
+\section{Troubleshooting}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+Meldung oder Problem & Lösung\\
+\midrule
+\cmd{Kein serielles Gerät gefunden, ist das Board angesteckt?} & Der Computer erkennt den Nano nicht. USB-Kabel prüfen (manche sind reine Ladekabel) und Nano neu anstecken.\\
+\cmd{Kein serielles USB-Gerät gefunden, ist der Nano angesteckt?} & Es gibt serielle Anschlüsse, aber keinen USB-Anschluss. Nano neu anstecken, anderes Kabel oder anderen USB-Port probieren.\\
+\cmd{Noch keine calibration.json} & Es wurde noch nicht kalibriert. Zuerst \cmd{python plot\_cm.py calibrate} ausführen.\\
+\cmd{Mindestens 2 Punkte nötig, nichts gespeichert.} & Es wurden weniger als 2 Abstände eingegeben. Neu starten und mindestens 2 Punkte aufnehmen.\\
+Fehler wie \cmd{could not open port} oder \cmd{Zugriff verweigert} & Ein anderes Programm belegt den Nano, zum Beispiel der Serial Monitor oder ein zweites Python-Fenster. Alles andere schließen.\\
+Falscher Anschluss wird benutzt & Das Programm nimmt das erste USB-Gerät. Andere USB-Geräte mit seriellem Anschluss abstecken.\\
+Dauerhaft \cmd{out of range} & Der Rohwert liegt außerhalb der Kalibrierung. Gegenstand in den kalibrierten Bereich bringen oder neu kalibrieren.\\
+Abstände springen oder stimmen nicht & Wurde Aufbau oder Licht verändert? Dann neu kalibrieren. Punkte zu nah am Sensor weglassen.\\
+Rohwert ändert sich nicht, wenn man die Hand vor den Sensor hält & Schaltung kontrollieren: Beine von Phototransistor und LED, alle Kabel, beide Widerstände. Programm erneut hochladen.\\
+Kurze Pause beim Start & Normal. Der Nano startet beim Öffnen der Verbindung neu, das Programm wartet 2 Sekunden.\\
+Windows: Skripte deaktiviert & \cmd{Set-ExecutionPolicy -Scope CurrentUser RemoteSigned} ausführen (siehe Python-Umgebung einrichten).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Command-Liste}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{8.8cm}X@{}}
+\toprule
+Befehl & Wirkung\\
+\midrule
+\cmd{git clone https://github.com/DSAntonio08/IR\_Uebung.git} & Projekt herunterladen (einmalig)\\
+\cmd{cd IR\_Uebung} & in den Projektordner wechseln\\
+\cmd{pio run -t upload} & Programm auf den Nano laden\\
+\cmd{.venv\textbackslash Scripts\textbackslash Activate.ps1} & Python-Umgebung aktivieren, Windows (in jedem neuen Terminal)\\
+\cmd{source .venv/bin/activate} & dasselbe für Mac und Linux\\
+\cmd{python plot\_cm.py calibrate} & Sensor kalibrieren\\
+\cmd{python plot\_cm.py} & Abstand live messen\\
+\cmd{python regression.py} & Messung auswerten\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

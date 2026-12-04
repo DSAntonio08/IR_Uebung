@@ -1,0 +1,446 @@
+\documentclass[11pt,a4paper,parskip=half]{scrartcl}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[ngerman]{babel}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{pgfplots}
+\usepackage[european]{circuitikz}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\pgfplotsset{compat=1.16}
+\sisetup{locale=DE, per-mode=symbol}
+
+% Platzhalter fuer Angaben, die nicht im Repo stehen
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{IR-Abstandsmessung}
+\rhead{Protokoll Übung 06}
+\cfoot{\thepage}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{black!25},
+  breaklines=true,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  keywordstyle=\color{blue!60!black},
+  commentstyle=\color{green!40!black},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  language=C++
+}
+
+\title{Protokoll zur Laborübung 06\\[0.3em]\large Abstandsmessung mit IR-LED, Phototransistor und $\mu$C}
+\author{Antonio De Stefani}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Fach & AUT, Übung 06\\
+Bearbeiter & Antonio De Stefani \& Jakob Zöschg\\
+Datum & 2. Dezember 2026\\
+Quellcode & \url{https://github.com/DSAntonio08/IR_Uebung}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Aufgabenstellung und Ziel}
+
+Mit einer Infrarot-LED (IR-LED), einem Phototransistor und einem $\mu$C soll der Abstand zu einem Objekt gemessen werden. Die IR-LED strahlt auf das Objekt, ein Teil des Lichts wird zurückgestreut und vom Phototransistor erfasst. Der $\mu$C liest den Sensorwert ein, ein Python-Programm rechnet ihn in Zentimeter um und stellt ihn live dar.
+
+Das Protokoll behandelt:
+\begin{itemize}
+  \item den Aufbau und die Funktionsweise der Messkette,
+  \item die Kalibrierung des Sensors,
+  \item den Vergleich der Arduino-Messung mit einer Referenzmessung (Lineal) samt linearer Regression und Bestimmtheitsmaß $R^2$,
+  \item die Diskussion von Genauigkeit und Fehlerquellen.
+\end{itemize}
+
+\section{Theoretische Grundlagen}
+
+\subsection{Messprinzip}
+
+Je näher das Objekt am Phototransistor ist, desto mehr IR-Licht gelangt zurück. Der Rohwert steigt daher bei Annäherung und sinkt bei Entfernung. Die tatsächliche Kennlinie hängt vom Sensor, von der Oberfläche des Objekts, vom Umgebungslicht und von der Geometrie zwischen IR-LED und Phototransistor ab.
+
+\subsection{Analog-Digital-Wandlung}
+
+Der ADC des ATmega328P wandelt mit \SI{10}{bit} Auflösung. Für die Eingangsspannung $U_\mathrm{in}$ und die Referenzspannung $U_\mathrm{ref}$ gilt
+\begin{equation*}
+  N = \left\lfloor \frac{U_\mathrm{in}}{U_\mathrm{ref}} \cdot 1024 \right\rfloor, \qquad N \in \{0,\dots,1023\}.
+\end{equation*}
+Bei $U_\mathrm{ref} = \SI{5}{\volt}$ entspricht ein Schritt
+\begin{equation*}
+  U_\mathrm{LSB} = \frac{U_\mathrm{ref}}{1024} = \frac{\SI{5}{\volt}}{1024} \approx \SI{4,88}{\milli\volt}.
+\end{equation*}
+
+\subsection{Kalibrierung}
+
+Der Zusammenhang zwischen Rohwert und Abstand wird nicht als Formel angegeben, sondern gemessen: Das Objekt wird in bekannte Abstände gestellt, und zu jedem Abstand wird der Rohwert gespeichert (Median aus 30 gesendeten Werten, damit einzelne Ausreißer nicht zählen).
+
+Liegt ein gemessener Rohwert $r$ zwischen zwei gespeicherten Rohwerten $r_1$ und $r_2$ mit den Abständen $d_1$ und $d_2$, wird der Abstand auf der Geraden zwischen den beiden Punkten berechnet:
+\begin{equation*}
+  d = d_1 + \frac{r - r_1}{r_2 - r_1}\,(d_2 - d_1).
+\end{equation*}
+Liegt $r$ außerhalb aller gespeicherten Werte, wird kein Abstand angezeigt (\emph{out of range}). Damit das funktioniert, muss der Rohwert mit dem Abstand immer kleiner werden. Das Programm warnt, falls das nicht der Fall ist.
+
+\subsection{Lineare Regression und Bestimmtheitsmaß}
+
+Der Arduino-Abstand $d_S$ wird gegen den Lineal-Abstand $d_R$ aufgetragen. Gefittet wird die Gerade
+\begin{equation*}
+  d_R = a\,d_S + b .
+\end{equation*}
+Mit den Mittelwerten $\bar{x}$ und $\bar{y}$ der Werte $x_i = d_{S,i}$ und $y_i = d_{R,i}$ gilt (Methode der kleinsten Quadrate, in der Software per \texttt{numpy.polyfit}). Diese Formeln wurden von der KI Claude geliefert:
+\begin{align*}
+  a &= \frac{\sum_i (x_i - \bar{x})(y_i - \bar{y})}{\sum_i (x_i - \bar{x})^2}, &
+  b &= \bar{y} - a\,\bar{x}, \\
+  R^2 &= 1 - \frac{\sum_i \bigl(y_i - (a x_i + b)\bigr)^2}{\sum_i (y_i - \bar{y})^2}.
+\end{align*}
+Eine ideale Messung hätte $a = 1$, $b = 0$ und $R^2 = 1$.
+
+\section{Versuchsaufbau}
+
+\subsection{Komponenten}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Komponente & Angabe\\
+\midrule
+Mikrocontroller & Arduino Nano (ATmega328P, neuer Bootloader)\\
+IR-LED & Vorwiderstand $R_1 = \SI{1}{\kilo\ohm}$\\
+Phototransistor & QSE113/114 (onsemi), NPN, Tageslichtfilter, Widerstand $R_2 = \SI{180}{\ohm}$\\
+Objekt & Blatt Papier, so gefaltet, dass es eine gerade Fläche ergibt\\
+Referenz & Lineal\\
+Verbindung zum PC & USB (serielle Schnittstelle, \SI{115200}{Bd})\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Pinbelegung}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Bauteil & Pin am Nano & Funktion\\
+\midrule
+IR-LED & D2 & Digitalausgang, dauerhaft \texttt{HIGH}\\
+Phototransistor (Ausgang) & A1 & Analogeingang\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Schaltplan}
+
+Abbildung~\ref{fig:schaltplan} zeigt die Schaltung. Der Phototransistor liegt mit dem Kollektor an \SI{5}{\volt}, sein Emitter geht an A1 und über $R_2$ nach Masse. Mehr Licht ergibt mehr Strom und damit eine höhere Spannung an A1. Das passt dazu, dass der Rohwert bei Annäherung steigt. Die IR-LED hängt über den Vorwiderstand $R_1$ an D2. Der Vorwiderstand folgt aus dem Ohmschen Gesetz:
+\begin{equation*}
+  R_1 = \frac{\SI{5}{\volt} - U_\mathrm{F}}{I_\mathrm{F}}
+\end{equation*}
+mit der Flussspannung $U_\mathrm{F}$ und dem Strom $I_\mathrm{F}$ laut Datenblatt. Ein Pin des ATmega328P soll dauerhaft nicht mehr als etwa \SI{20}{\milli\ampere} liefern.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Bauteil & Wert\\
+\midrule
+$R_1$ (Vorwiderstand der IR-LED) & \SI{1}{\kilo\ohm}\\
+$R_2$ (Sensor nach Masse) & \SI{180}{\ohm}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+\centering
+
+\begin{circuitikz}[european, scale=0.95, transform shape, line width=0.8pt]
+  % Arduino Nano
+  \draw[thick, fill=black!5] (0,-0.6) rectangle (3,5.0);
+  \node[font=\small\bfseries, align=center] at (1.5,2.2) {Arduino\\Nano};
+  \node[anchor=east, font=\footnotesize] at (2.9,4.2) {5V};
+  \node[anchor=east, font=\footnotesize] at (2.9,2.0) {A1};
+  \node[anchor=east, font=\footnotesize] at (2.9,0.6) {D2};
+  \node[anchor=east, font=\footnotesize] at (2.9,-0.2) {GND};
+  % Sensorzweig
+  \draw (3,4.2) to[short, o-] (8.5,4.2) -- (8.5,3.85);
+  \node[npn, scale=0.8, rotate=0, anchor=C] (Q) at (8.5,3.85) {};
+  \draw (Q.E) -- (8.5,2.0) node[circ] {};
+  \draw (3,2.0) to[short, o-] (8.5,2.0);
+  \draw (8.5,2.0) to[R, l_=$R_2$, *-*] (8.5,-1.5);
+  \node[font=\footnotesize, anchor=west, align=left] at (9.0,3.4) {Photo-\\transistor};
+  \draw[->, orange!80!black, thick] (7.2,4.35) -- (7.85,3.75);
+  \draw[->, orange!80!black, thick] (7.0,3.95) -- (7.65,3.35);
+  % LED-Zweig
+  \draw (3,0.6) to[short, o-] (4,0.6) to[R, l=$R_1$] (5.6,0.6) -- (6.6,0.6);
+  \draw (6.6,0.6) to[leD, l_=IR-LED] (6.6,-1.5);
+  % Masse
+  \draw (3,-0.2) to[short, o-] (3.4,-0.2) -- (3.4,-1.5) -- (8.5,-1.5);
+  \node[ground] at (6,-1.5) {};
+  \draw (6,-1.5) -- (6,-1.5);
+\end{circuitikz}
+
+\caption{Schaltplan der Messschaltung.}
+\label{fig:schaltplan}
+\end{figure}
+
+\section{Software}
+
+Die Software besteht aus drei Teilen. Der Quelltext liegt im Repository.
+
+\subsection{Firmware (\texttt{src/main.cpp})}
+
+Die Firmware schaltet die IR-LED ein. Alle \SI{30}{\milli\second} liest sie A1 so schnell wie möglich für \SI{20}{\milli\second} ein und sendet den Mittelwert als Textzeile über die serielle Schnittstelle.
+
+\paragraph{Warum \SI{20}{\milli\second} mitteln?} Viele Lampen flackern mit \SI{100}{\hertz}, weil sie mit gleichgerichteter Netzspannung (\SI{50}{\hertz}) arbeiten. Eine Flackerperiode dauert
+\begin{equation*}
+  T_\mathrm{Flackern} = \frac{1}{\SI{100}{\hertz}} = \SI{10}{\milli\second}.
+\end{equation*}
+Das Fenster von \SI{20}{\milli\second} umfasst genau zwei Perioden, daher gleicht sich das Flackern im Mittelwert weitgehend aus. Ein kleiner Rest bleibt, weil \texttt{millis()} nur auf \SI{1}{\milli\second} genau ist. PWM-gedimmte LED-Lampen können andere Frequenzen haben, dort hilft das Mitteln nur teilweise.
+
+In \SI{20}{\milli\second} macht der ADC etwa $N = 178$ Messungen (je etwa \SI{112}{\micro\second}, eine Wandlung dauert 13 Takte bei \SI{125}{\kilo\hertz}, also \SI{104}{\micro\second}). Bei zufälligem Rauschen wird die Streuung des Mittelwerts dadurch kleiner:
+\begin{equation*}
+  \frac{\sigma_{\bar{N}}}{\sigma_N} = \frac{1}{\sqrt{N}} = \frac{1}{\sqrt{178}} \approx \frac{1}{13{,}3}.
+\end{equation*}
+Systematische Fehler werden dadurch nicht kleiner.
+
+Die Ausgaberate ist
+\begin{equation*}
+  f = \frac{1}{T} = \frac{1}{\SI{30}{\milli\second}} \approx \SI{33,3}{\hertz}.
+\end{equation*}
+Eine Zeile hat höchstens 8 Zeichen (\texttt{1023.0} plus Zeilenende). Bei 8N1 sind das 80 Bit:
+\begin{equation*}
+  t = \frac{80}{\SI{115200}{Bd}} \approx \SI{0,69}{\milli\second} \ll \SI{30}{\milli\second}.
+\end{equation*}
+Die serielle Schnittstelle begrenzt die Rate also nicht.
+
+\subsection{Kalibrierung und Livedarstellung (\texttt{plot\_cm.py})}
+
+\begin{itemize}
+  \item \textbf{Port-Erkennung:} \texttt{open\_port()} nimmt das erste USB-Gerät unter den seriellen Schnittstellen. Nach dem Öffnen wird 2 s gewartet, weil der Nano dabei neu startet.
+  \item \textbf{Kalibrieren} (\texttt{python plot\_cm.py calibrate}): Abstand eingeben, 30 Werte lesen, Median bilden, Punkt speichern. Mindestens 2 Punkte sind nötig. Die Punkte werden in \texttt{calibration.json} abgelegt. Diese Datei ist absichtlich nicht im Repository, weil sie nur zu dem jeweiligen Sensor und Raum passt.
+  \item \textbf{Umrechnung:} \texttt{analog\_to\_cm()} berechnet den Abstand mit \texttt{numpy.interp} auf der Geraden zwischen zwei Kalibrierpunkten und liefert außerhalb des kalibrierten Bereichs \texttt{NaN}.
+  \item \textbf{Live-Plot} (\texttt{python plot\_cm.py}): Matplotlib-Animation mit einem Zeitfenster von \SI{10}{\second}. Pro Bild liest das Programm alle bereits angekommenen Zeilen, ohne auf weitere zu warten, und verwirft unvollständige Zeilen. Der Titel zeigt Rohwert und Abstand, ein hellblaues Band markiert den kalibrierten Bereich.
+\end{itemize}
+
+\subsection{Auswertung (\texttt{regression.py})}
+
+Das Skript enthält die Messreihen (Lineal gegen Arduino) als Arrays, bestimmt Regressionsgerade und $R^2$ und zeichnet beides. Aus der Regression berechnet es außerdem kalibrierte Abstände
+\begin{equation*}
+  d_K = a\,d_S + b,
+\end{equation*}
+trägt sie gegen den Lineal-Abstand auf und zeichnet die Ideallinie (kalibriert $=$ Lineal) ein. Die Formeln stammen von der KI Claude (siehe Abschnitt zur linearen Regression), das Ergebnis wurde hier gegengerechnet.
+
+\section{Durchführung}
+
+\begin{enumerate}
+  \item Schaltung nach der Pinbelegung aufbauen, Nano per USB verbinden.
+  \item Firmware mit \texttt{pio run -t upload} auf den Nano laden. Danach einen offenen seriellen Monitor schließen, da nur ein Programm die Schnittstelle nutzen kann.
+  \item Python-Umgebung anlegen und \texttt{requirements.txt} installieren.
+  \item Sensor kalibrieren: Objekt auf bekannte Abstände stellen, Abstand eingeben, Median-Rohwert aufnehmen lassen.
+  \item Livedarstellung starten und das Objekt in Schritten von meist \SI{0,5}{\centi\meter} von \SI{0}{\centi\meter} bis \SI{18}{\centi\meter} verschieben. Pro Position den mit dem Lineal gemessenen Abstand $d_R$ und den vom Arduino angezeigten Abstand $d_S$ notieren.
+  \item Die Werte in \texttt{regression.py} eintragen und das Skript ausführen.
+\end{enumerate}
+
+\section{Messergebnisse}
+
+Es wurden 36 Wertepaare aufgenommen (Tabelle~\ref{tab:messwerte}). Bei \SI{12,5}{\centi\meter} gibt es keinen Messpunkt. Die Abweichung ist $\Delta = d_S - d_R$.
+
+\begin{table}[ht]
+\centering\small\setlength{\tabcolsep}{4pt}
+\caption{Messwerte: Lineal-Abstand $d_R$, Arduino-Abstand $d_S$ und Abweichung $\Delta$ (alle in \si{\centi\meter}).}
+\label{tab:messwerte}
+\sisetup{table-format=2.1, table-number-alignment=center}
+\begin{tabular}{@{}S S S@{\hspace{1.8em}}S S S@{}}
+\toprule
+{$d_R$} & {$d_S$} & {$\Delta$} & {$d_R$} & {$d_S$} & {$\Delta$}\\
+\midrule
+ 0.0 &  0.0 &  0.0 &  9.0 &  9.0 &  0.0\\
+ 0.5 &  0.3 & -0.2 &  9.5 &  9.4 & -0.1\\
+ 1.0 &  1.0 &  0.0 & 10.0 & 10.0 &  0.0\\
+ 1.5 &  1.5 &  0.0 & 10.5 & 10.6 &  0.1\\
+ 2.0 &  2.0 &  0.0 & 11.0 & 11.0 &  0.0\\
+ 2.5 &  2.5 &  0.0 & 11.5 & 11.3 & -0.2\\
+ 3.0 &  3.0 &  0.0 & 12.0 & 11.9 & -0.1\\
+ 3.5 &  3.5 &  0.0 & 13.0 & 12.3 & -0.7\\
+ 4.0 &  4.0 &  0.0 & 13.5 & 13.0 & -0.5\\
+ 4.5 &  4.5 &  0.0 & 14.0 & 13.3 & -0.7\\
+ 5.0 &  5.0 &  0.0 & 14.5 & 13.7 & -0.8\\
+ 5.5 &  5.5 &  0.0 & 15.0 & 14.3 & -0.7\\
+ 6.0 &  6.0 &  0.0 & 15.5 & 14.7 & -0.8\\
+ 6.5 &  6.6 &  0.1 & 16.0 & 15.4 & -0.6\\
+ 7.0 &  7.1 &  0.1 & 16.5 & 15.7 & -0.8\\
+ 7.5 &  7.6 &  0.1 & 17.0 & 16.1 & -0.9\\
+ 8.0 &  8.1 &  0.1 & 17.5 & 16.7 & -0.8\\
+ 8.5 &  8.7 &  0.2 & 18.0 & 17.6 & -0.4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Regression}
+
+Die Regression von $d_R$ über $d_S$ liefert
+\begin{align*}
+  a &= 1{,}0492, & b &= \SI{-0,2166}{\centi\meter}, & R^2 &= 0{,}9982,
+\end{align*}
+also
+\begin{equation*}
+  d_R = 1{,}0492\,d_S - \SI{0,2166}{\centi\meter}.
+\end{equation*}
+Abbildung~\ref{fig:regression} zeigt die Messpunkte (blau), die Regressionsgerade, die Ideallinie $d_R = d_S$ und die mit der Regression kalibrierten Werte $d_K$ (rot).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.82\linewidth, height=0.82\linewidth,
+  xlabel={Arduino-Abstand $d_S$ in cm},
+  ylabel={Lineal-Abstand $d_R$ in cm},
+  xmin=0, xmax=20, ymin=0, ymax=20,
+  axis equal image,
+  grid=both, grid style={black!10},
+  legend pos=north west,
+  legend style={font=\small},
+  /pgf/number format/use comma,
+]
+\addplot[dashed, gray, thick, domain=0:18] {1.0492*x - 0.2166};
+\addlegendentry{Regressionsgerade}
+\addplot[dotted, black!60, thick, domain=0:18] {x};
+\addlegendentry{Ideal $d_R = d_S$}
+\addplot[only marks, mark=*, mark size=1.6pt, blue!70!black] table[row sep=\\] {
+x y \\
+0.0 0.0 \\ 0.3 0.5 \\ 1.0 1.0 \\ 1.5 1.5 \\ 2.0 2.0 \\ 2.5 2.5 \\
+3.0 3.0 \\ 3.5 3.5 \\ 4.0 4.0 \\ 4.5 4.5 \\ 5.0 5.0 \\ 5.5 5.5 \\
+6.0 6.0 \\ 6.6 6.5 \\ 7.1 7.0 \\ 7.6 7.5 \\ 8.1 8.0 \\ 8.7 8.5 \\
+9.0 9.0 \\ 9.4 9.5 \\ 10.0 10.0 \\ 10.6 10.5 \\ 11.0 11.0 \\ 11.3 11.5 \\
+11.9 12.0 \\ 12.3 13.0 \\ 13.0 13.5 \\ 13.3 14.0 \\ 13.7 14.5 \\ 14.3 15.0 \\
+14.7 15.5 \\ 15.4 16.0 \\ 15.7 16.5 \\ 16.1 17.0 \\ 16.7 17.5 \\ 17.6 18.0 \\
+};
+\addlegendentry{Messwerte}
+\addplot[only marks, mark=*, mark size=1.4pt, red!70!black] table[row sep=\\] {
+x y \\
+-0.22 0.0 \\ 0.10 0.5 \\ 0.83 1.0 \\ 1.36 1.5 \\ 1.88 2.0 \\ 2.41 2.5 \\ 2.93 3.0 \\ 3.46 3.5 \\ 3.98 4.0 \\ 4.50 4.5 \\ 5.03 5.0 \\ 5.55 5.5 \\ 6.08 6.0 \\ 6.71 6.5 \\ 7.23 7.0 \\ 7.76 7.5 \\ 8.28 8.0 \\ 8.91 8.5 \\ 9.23 9.0 \\ 9.65 9.5 \\ 10.28 10.0 \\ 10.91 10.5 \\ 11.32 11.0 \\ 11.64 11.5 \\ 12.27 12.0 \\ 12.69 13.0 \\ 13.42 13.5 \\ 13.74 14.0 \\ 14.16 14.5 \\ 14.79 15.0 \\ 15.21 15.5 \\ 15.94 16.0 \\ 16.26 16.5 \\ 16.68 17.0 \\ 17.31 17.5 \\ 18.25 18.0 \\
+};
+\addlegendentry{Kalibriert $d_K$}
+\node[anchor=south east, font=\small] at (rel axis cs:0.97,0.04) {$R^2 = 0{,}9982$};
+\end{axis}
+\end{tikzpicture}
+\caption{Arduino-Abstand $d_S$ (blau) und kalibrierter Abstand $d_K$ (rot) gegen Lineal-Abstand mit Regressionsgerade und Ideallinie.}
+\label{fig:regression}
+\end{figure}
+
+\section{Auswertung und Diskussion}
+
+\subsection{Abweichung der Messung}
+
+Aus Tabelle~\ref{tab:messwerte} ergeben sich:
+\begin{itemize}
+  \item mittlere absolute Abweichung $\overline{|\Delta|} = \SI{0,25}{\centi\meter}$,
+  \item mittlerer quadratischer Fehler $\mathrm{MSE} = \overline{\Delta^2} = \SI{0,16}{\centi\meter\squared}$,
+  \item größte Abweichung $|\Delta|_\mathrm{max} = \SI{0,9}{\centi\meter}$ bei $d_R = \SI{17}{\centi\meter}$.
+\end{itemize}
+Der Regressionsfit selbst hat einen MSE der Residuen von \SI{0,053}{\centi\meter\squared} (Mittelung durch $n = 36$).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.9\linewidth, height=5.5cm,
+  xlabel={Lineal-Abstand $d_R$ in cm},
+  ylabel={$\Delta = d_S - d_R$ in cm},
+  xmin=-0.5, xmax=18.5, ymin=-1.1, ymax=0.4,
+  grid=both, grid style={black!10},
+  /pgf/number format/use comma,
+]
+\addplot[ycomb, thick, blue!70!black, mark=*, mark size=1.4pt] table[row sep=\\] {
+x y \\
+0.0 0.0 \\ 0.5 -0.2 \\ 1.0 0.0 \\ 1.5 0.0 \\ 2.0 0.0 \\ 2.5 0.0 \\
+3.0 0.0 \\ 3.5 0.0 \\ 4.0 0.0 \\ 4.5 0.0 \\ 5.0 0.0 \\ 5.5 0.0 \\
+6.0 0.0 \\ 6.5 0.1 \\ 7.0 0.1 \\ 7.5 0.1 \\ 8.0 0.1 \\ 8.5 0.2 \\
+9.0 0.0 \\ 9.5 -0.1 \\ 10.0 0.0 \\ 10.5 0.1 \\ 11.0 0.0 \\ 11.5 -0.2 \\
+12.0 -0.1 \\ 13.0 -0.7 \\ 13.5 -0.5 \\ 14.0 -0.7 \\ 14.5 -0.8 \\ 15.0 -0.7 \\
+15.5 -0.8 \\ 16.0 -0.6 \\ 16.5 -0.8 \\ 17.0 -0.9 \\ 17.5 -0.8 \\ 18.0 -0.4 \\
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Abweichung $\Delta$ über dem Lineal-Abstand.}
+\label{fig:abweichung}
+\end{figure}
+
+\subsection{Zwei Bereiche statt einer Geraden}
+
+Abbildung~\ref{fig:abweichung} zeigt, dass der Fehler nicht gleichmäßig verteilt ist:
+\begin{itemize}
+  \item Bis \SI{12}{\centi\meter} liegt $|\Delta|$ bei höchstens \SI{0,2}{\centi\meter}.
+  \item Ab \SI{13}{\centi\meter} zeigt der Arduino systematisch zu wenig an, um \SIrange{0,4}{0,9}{\centi\meter}.
+\end{itemize}
+Die Steigung $a = 1{,}0492$ und der Achsenabschnitt $b = \SI{-0,2166}{\centi\meter}$ sind ein Kompromiss über beide Bereiche und beschreiben keinen der beiden gut. Außerdem misst $R^2$ nur, wie gut die Punkte auf einer Geraden liegen, nicht, ob die Messung stimmt. Mit $R^2 = 0{,}9982$ ist der Zusammenhang sehr linear, aber $a \neq 1$ und $b \neq 0$ zeigen, dass die Messung den wahren Abstand nicht exakt wiedergibt. Zur Beurteilung der Genauigkeit sind $\Delta$ und die Parameter $a$, $b$ aussagekräftiger als $R^2$ allein.
+
+Warum das so ist: $R^2$ misst, wie gut die Punkte auf \emph{irgendeiner} Geraden liegen, nicht auf der Ideallinie $d_R = d_S$. Läge der Arduino bei jedem Abstand genau $\SI{2}{\centi\meter}$ zu hoch, also $d_S = d_R + \SI{2}{\centi\meter}$, ergäbe die Regression $a = 1$, $b = \SI{-2}{\centi\meter}$ und $R^2 = 1$, obwohl jeder Wert falsch ist. Zusätzlich ist der Messbereich groß. Setzt man die Werte in die Formel für $R^2$ aus der Theorie ein, erhält man
+\begin{equation*}
+  1 - R^2 = \frac{SS_\mathrm{res}}{SS_\mathrm{tot}} = \frac{\SI{1,91}{\centi\meter\squared}}{\SI{1042}{\centi\meter\squared}} \approx 0{,}0018.
+\end{equation*}
+Die Abweichungen von der Geraden sind also sehr klein im Vergleich dazu, wie stark sich die Abstände über \SI{18}{\centi\meter} ändern. Deshalb liegt $R^2$ nahe bei 1, obwohl einzelne Werte fast \SI{1}{\centi\meter} danebenliegen.
+
+\subsection{Mögliche Ursachen}
+
+Die folgenden Punkte sind Erklärungsansätze und wurden nicht einzeln überprüft.
+
+\begin{itemize}
+  \item \textbf{Weniger Licht bei großem Abstand.} Je weiter das Objekt entfernt ist, desto weniger Licht kommt zurück, und desto weniger ändert sich der Rohwert pro Zentimeter. Kleine Schwankungen im Rohwert wirken sich dann stärker auf den berechneten Abstand aus. Das passt dazu, dass die Abweichung ab etwa \SI{13}{\centi\meter} zunimmt.
+  \item \textbf{Kalibrierpunkte.} Zwischen zwei Kalibrierpunkten wird auf einer Geraden gerechnet, die Kennlinie ist aber keine Gerade. Bei wenigen oder weit auseinanderliegenden Kalibrierpunkten im hinteren Bereich wird der Abstand dort ungenauer. Die Messreihe zeigt zudem einen Sprung zwischen \SI{12}{\centi\meter} und \SI{13}{\centi\meter}, wo kein Punkt bei \SI{12,5}{\centi\meter} vorliegt.
+  \item \textbf{Referenzmessung.} Ablesefehler am Lineal und ein nicht exakt paralleles oder nicht gleich ausgerichtetes Objekt wirken sich in $d_R$ aus. Auch die Lage des Nullpunkts (Sensoroberfläche oder Gehäusekante) beeinflusst $b$.
+  \item \textbf{Umgebung.} Umgebungslicht mit IR-Anteil, Oberfläche und Farbe des Objekts und Temperatur beeinflussen den Rohwert. Eine Kalibrierung gilt nur für die Bedingungen, unter denen sie aufgenommen wurde.
+\end{itemize}
+
+\subsection{Wirkung der linearen Kalibrierung}
+
+Die Regression wird in \texttt{regression.py} als lineare Nachkorrektur $d_K = a\,d_S + b$ verwendet. Der Vergleich mit den unkorrigierten Werten (Abweichung zum Lineal):
+
+\begin{center}
+\begin{tabular}{@{}lSSS@{}}
+\toprule
+ & {$\overline{|\Delta|}$ in cm} & {MSE in \si{\centi\meter\squared}} & {$|\Delta|_\mathrm{max}$ in cm}\\
+\midrule
+Arduino $d_S$ & 0.25 & 0.161 & 0.90\\
+Kalibriert $d_K$ & 0.20 & 0.053 & 0.41\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Die Korrektur verbessert den Gesamtfehler und halbiert die größte Abweichung. Sie verschiebt den Fehler aber auch: Bis \SI{12}{\centi\meter} war der Arduino genauer (höchstens \SI{0,2}{\centi\meter}), nach der Korrektur sind es bis zu \SI{0,41}{\centi\meter} (bei \SI{8,5}{\centi\meter}). Ab \SI{13}{\centi\meter} liegen die korrigierten Werte zwischen $\SI{-0,34}{\centi\meter}$ und $\SI{+0,25}{\centi\meter}$ statt zwischen $\SI{-0,9}{\centi\meter}$ und $\SI{-0,4}{\centi\meter}$. Eine einzelne Gerade kann zwei Bereiche mit unterschiedlichem Fehler nicht beide ausgleichen. Außerdem werden Fit und Bewertung mit denselben Daten gemacht. Die Verbesserung ist deshalb optimistisch. Eine unabhängige zweite Messreihe würde zeigen, wie gut die Korrektur wirklich ist.
+
+\section{Fazit}
+
+Mit einer einfachen Messkette aus IR-LED, Phototransistor und Arduino Nano lässt sich der Abstand im Bereich von etwa \SIrange{1}{18}{\centi\meter} bestimmen. Die mittlere absolute Abweichung zum Lineal beträgt \SI{2,5}{\milli\meter}, die größte \SI{9}{\milli\meter}. Die Regression ergibt $R^2 = 0{,}9982$, die mittlere absolute Abweichung zum Lineal beträgt \SI{0,25}{\centi\meter}. Bis \SI{12}{\centi\meter} ist die Messung sehr genau (höchstens \SI{0,2}{\centi\meter} Abweichung), darüber zeigt sie systematisch bis zu \SI{0,9}{\centi\meter} zu wenig an. Die lineare Nachkorrektur senkt den MSE von \SI{0,16}{\centi\meter\squared} auf \SI{0,053}{\centi\meter\squared}.
+
+Verbesserungen:
+\begin{itemize}
+  \item mehr Kalibrierpunkte im Bereich über \SI{12}{\centi\meter},
+  \item mehrere Messungen je Abstand mit Mittelwert und Standardabweichung, um die Streuung auszuweisen,
+  \item eine zweite, unabhängige Messreihe zur Überprüfung der Kalibrierung,
+  \item Abschirmung gegen Umgebungslicht und ein fest montiertes Objekt mit definierter Oberfläche.
+\end{itemize}
+
+\end{document}
